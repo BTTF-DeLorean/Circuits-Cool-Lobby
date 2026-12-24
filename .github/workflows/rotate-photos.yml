@@ -1,0 +1,77 @@
+name: Rotate photos
+
+on:
+  push:
+    branches: [main]
+    paths: ["Inbox/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rotate-photos
+
+jobs:
+  rotate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0   # full history, needed to know how old each photo is
+
+      - run: pip install pillow
+
+      - name: Replace the oldest photos
+        run: |
+          python - <<'PY'
+          import subprocess
+          from pathlib import Path
+          from PIL import Image, ImageOps
+
+          # Never overwrite these (folders or single files)
+          PROTECTED = [
+              "Inbox",
+              "Messages",
+              "CookieWalls",
+              "Spawn/GroupRepresenters.jpg",
+              "Spawn/MessageBoard.jpg",
+          ]
+
+          def git(*args):
+              return subprocess.check_output(["git", *args], text=True).strip()
+
+          def protected(path):
+              return any(path == p or path.startswith(p + "/") for p in PROTECTED)
+
+          # Every replaceable photo, oldest first
+          slots = [p for p in git("ls-files", "*.jpg").splitlines() if not protected(p)]
+          slots.sort(key=lambda p: (int(git("log", "-1", "--format=%ct", "--", p)), p))
+
+          new = sorted(p for p in Path("Inbox").glob("*")
+                       if p.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp"))
+
+          for photo in new:
+              img = ImageOps.exif_transpose(Image.open(photo)).convert("RGB")
+              tall = img.height > img.width
+              for slot in slots:
+                  with Image.open(slot) as old:
+                      size = old.size
+                  if (size[1] > size[0]) == tall:   # tall replaces tall, wide replaces wide
+                      ImageOps.fit(img, size, Image.LANCZOS).save(slot, quality=92)
+                      slots.remove(slot)
+                      photo.unlink()
+                      print(f"{photo.name} -> {slot}")
+                      break
+              else:
+                  print(f"No slot left for {photo.name}")
+          PY
+
+      - name: Save changes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || git commit -m "Rotate in new photos"
+          git push
