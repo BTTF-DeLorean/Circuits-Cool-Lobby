@@ -61,6 +61,7 @@ jobs:
                   with Image.open(slot) as old:
                       size = old.size
                   if (size[1] > size[0]) == tall:   # tall replaces tall, wide replaces wide
+                      size = (1080, 1620) if tall else (1620, 1080)
                       ImageOps.fit(img, size, Image.LANCZOS).save(slot, quality=92)
                       slots.remove(slot)
                       photo.unlink()
