@@ -51,24 +51,35 @@ jobs:
           slots = [p for p in git("ls-files", "*.jpg").splitlines() if not protected(p)]
           slots.sort(key=lambda p: (int(git("log", "-1", "--format=%ct", "--", p)), p))
 
-          new = sorted(p for p in Path("Inbox").glob("*")
-                       if p.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp"))
+          # Which photo folders each inbox is allowed to overwrite
+          OWN = {"Japan": "Japan/", "Basement": "Basement/", "Arena": "Arena/"}
 
-          for photo in new:
-              img = ImageOps.exif_transpose(Image.open(photo)).convert("RGB")
-              tall = img.height > img.width
-              for slot in slots:
-                  with Image.open(slot) as old:
-                      size = old.size
-                  if (size[1] > size[0]) == tall:   # tall replaces tall, wide replaces wide
-                      size = (1080, 1620) if tall else (1620, 1080)
-                      ImageOps.fit(img, size, Image.LANCZOS).save(slot, quality=92)
-                      slots.remove(slot)
-                      photo.unlink()
-                      print(f"{photo.name} -> {slot}")
-                      break
-              else:
-                  print(f"No slot left for {photo.name}")
+          def allowed(inbox, slot):
+              if inbox in OWN:
+                  return slot.startswith(OWN[inbox])
+              return not slot.startswith(tuple(OWN.values()))   # General: everything else
+
+          # A photo dropped straight into Inbox counts as General
+          for inbox in ["General", *OWN, ""]:
+              new = sorted(p for p in Path("Inbox", inbox).glob("*")
+                           if p.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp"))
+              for photo in new:
+                  img = ImageOps.exif_transpose(Image.open(photo)).convert("RGB")
+                  tall = img.height > img.width
+                  for slot in slots:
+                      if not allowed(inbox, slot):
+                          continue
+                      with Image.open(slot) as old:
+                          slot_tall = old.height > old.width
+                      if slot_tall == tall:   # tall replaces tall, wide replaces wide
+                          size = (1080, 1620) if tall else (1620, 1080)
+                          ImageOps.fit(img, size, Image.LANCZOS).save(slot, quality=92)
+                          slots.remove(slot)
+                          photo.unlink()
+                          print(f"{photo} -> {slot}")
+                          break
+                  else:
+                      print(f"No slot left for {photo}")
           PY
 
       - name: Save changes
