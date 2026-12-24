@@ -37,6 +37,8 @@ jobs:
               "CookieWalls",
               "Spawn/GroupRepresenters.jpg",
               "Spawn/MessageBoard.jpg",
+              "TVGallery/Wall6.jpg",
+              "TVGallery/Wall7.jpg",
           ]
 
           def git(*args):
