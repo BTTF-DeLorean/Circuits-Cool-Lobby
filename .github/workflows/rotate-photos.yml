@@ -87,5 +87,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git diff --cached --quiet || git commit -m "Rotate in new photos"
+          git diff --cached --quiet && exit 0   # nothing to save
+          git commit -m "Rotate in new photos"
+          git pull --rebase                      # pick up anything added meanwhile
           git push
