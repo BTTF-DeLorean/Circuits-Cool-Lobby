@@ -4,7 +4,9 @@ on:
   push:
     branches: [main]
     paths: ["Inbox/**"]
-  workflow_dispatch:
+  schedule:
+    - cron: "17 12 * * *"   # daily, 12:17 UTC (early morning Pacific)
+  workflow_dispatch:         # "Run workflow" button
 
 permissions:
   contents: write
@@ -49,7 +51,12 @@ jobs:
 
           # Every replaceable photo, oldest first
           slots = [p for p in git("ls-files", "*.jpg").splitlines() if not protected(p)]
-          slots.sort(key=lambda p: (int(git("log", "-1", "--format=%ct", "--", p)), p))
+          # A photo's age is when that picture first appeared, so shuffling doesn't reset it
+          def added(path):
+              blob = git("hash-object", path)
+              return min(map(int, git("log", "--format=%ct", "--find-object=" + blob).split()))
+
+          slots.sort(key=lambda p: (added(p), p))
 
           # Which photo folders each inbox is allowed to overwrite
           OWN = {"Japan": "Japan/", "Basement": "Basement/", "Arena": "Arena/"}
@@ -82,12 +89,46 @@ jobs:
                       print(f"No slot left for {photo}")
           PY
 
+      - name: Daily shuffle
+        if: github.event_name != 'push'
+        run: |
+          python - <<'PY'
+          import random, subprocess
+          from pathlib import Path
+          from PIL import Image
+
+          PROTECTED = ["Inbox", "Messages", "CookieWalls",
+                       "Spawn/GroupRepresenters.jpg", "Spawn/MessageBoard.jpg",
+                       "TVGallery/Wall6.jpg", "TVGallery/Wall7.jpg"]
+          OWN = ["Japan", "Basement", "Arena"]
+
+          groups = {}
+          for p in subprocess.check_output(["git", "ls-files", "*.jpg"], text=True).splitlines():
+              if any(p == x or p.startswith(x + "/") for x in PROTECTED):
+                  continue
+              with Image.open(p) as img:
+                  if img.height > img.width:   # leave vertical photos alone
+                      continue
+              group = next((g for g in OWN if p.startswith(g + "/")), "General")
+              groups.setdefault(group, []).append(Path(p))
+
+          for name, frames in groups.items():
+              photos = [f.read_bytes() for f in frames]
+              # Sattolo shuffle: every frame gets a different picture
+              for i in range(len(photos) - 1, 0, -1):
+                  j = random.randrange(i)
+                  photos[i], photos[j] = photos[j], photos[i]
+              for frame, data in zip(frames, photos):
+                  frame.write_bytes(data)
+              print(f"Shuffled {len(frames)} photos in {name}")
+          PY
+
       - name: Save changes
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           git diff --cached --quiet && exit 0   # nothing to save
-          git commit -m "Rotate in new photos"
+          git commit -m "Update photos"
           git pull --rebase                      # pick up anything added meanwhile
           git push
